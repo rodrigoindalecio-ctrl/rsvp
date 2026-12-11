@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { CURRENT_TERMS_VERSION } from '@/lib/terms'
 import bcrypt from 'bcryptjs'
 import { encrypt } from '@/lib/auth-utils'
 import { cookies } from 'next/headers'
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest) {
                 email_verified_at: now,
                 terms_accepted_at: meta.acceptedAt || now,
                 privacy_accepted_at: meta.acceptedAt || now,
-                terms_version: meta.termsVersion || 'v1.0',
+                terms_version: meta.termsVersion || CURRENT_TERMS_VERSION,
                 consent_ip: meta.consentIp,
                 consent_user_agent: meta.consentUserAgent,
                 marketing_opt_in: Boolean(meta.marketingOptIn)
@@ -98,6 +99,15 @@ export async function POST(request: NextRequest) {
                 console.error('[VERIFY EMAIL CREATE USER ERROR]', userError)
                 throw userError
             }
+
+            // Registrar trilha de auditoria imutável (ignora se migration ainda não foi executada)
+            await supabaseAdmin.from('terms_acceptances').insert({
+                user_email: cleanEmail,
+                terms_version: meta.termsVersion || CURRENT_TERMS_VERSION,
+                ip_address: meta.consentIp || null,
+                user_agent: meta.consentUserAgent || null,
+                accepted_at: meta.acceptedAt || now
+            }).then(() => {}, () => {})
 
             // 6. Criar evento padrão com os dados fornecidos pelo casal
             const eventId = crypto.randomUUID()

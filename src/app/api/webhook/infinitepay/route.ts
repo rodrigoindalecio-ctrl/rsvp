@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { supabase } from "@/lib/supabase";
+import { calculateInfinitePayReleaseDate, verifyInfinitePayPayment } from "@/lib/infinitepay";
 
 // InfinitePay Webhook Handler
 // IMPORTANTE: O webhook da InfinitePay NÃO possui campo 'status'.
@@ -30,35 +31,77 @@ export async function POST(req: Request) {
 
     console.log(`[InfinitePay Webhook] Aprovado | order_nsu: ${transactionId} | método: ${captureMethod}`);
 
-    // Verificar idempotência: evitar duplicatas por retentativas do webhook
-    const { data: existing } = await supabaseAdmin
+    // Verificar idempotência e dados originais da transação
+    const { data: existing, error: fetchError } = await supabaseAdmin
       .from("gift_transactions")
-      .select("status")
+      .select("id, status, amount_bruto, metadata")
       .eq("id", transactionId)
       .single();
 
-    if (existing?.status === 'APPROVED') {
+    if (fetchError || !existing) {
+      console.error("[InfinitePay Webhook] Transação não encontrada:", transactionId);
+      return NextResponse.json({ error: "Transação não encontrada" }, { status: 404 });
+    }
+
+    if (existing.status === 'APPROVED') {
       console.log(`[InfinitePay Webhook] Transação ${transactionId} já estava aprovada. Ignorando.`);
       return NextResponse.json({ received: true });
     }
 
-    // Sempre D+1 para InfinityPay, independente do método de pagamento
-    const daysToRelease = 1;
-    const releaseDate = new Date();
-    releaseDate.setDate(releaseDate.getDate() + daysToRelease);
-    const paymentMethod = captureMethod === 'pix' ? 'INFINITEPAY_PIX' : 'INFINITEPAY_CARD';
+    // 🔒 VALIDAÇÃO SERVER-TO-SERVER NA INFINITEPAY (Impede webhook forjado)
+    const check = await verifyInfinitePayPayment({
+      orderNsu: transactionId,
+      transactionNsu: body.transaction_nsu,
+      slug: body.invoice_slug
+    });
 
-    // Atualizar o status no Supabase
-    const { error } = await supabaseAdmin
+    if (!check.paid) {
+      console.warn(`[InfinitePay Webhook] Pagamento NÃO confirmado pela API payment_check | tx: ${transactionId} | erro: ${check.error || 'paid=false'}`);
+      return NextResponse.json({ error: "Pagamento não confirmado na operadora" }, { status: 400 });
+    }
+
+    const expectedCents = Math.round(Number(existing.amount_bruto || 0) * 100);
+    if (check.paidAmountCents !== undefined && expectedCents > 0 && check.paidAmountCents + 10 < expectedCents) {
+      console.warn(`[InfinitePay Webhook] Divergência de valor | esperado: ${expectedCents}c | pago: ${check.paidAmountCents}c`);
+      return NextResponse.json({ error: "Valor pago divergente do pedido" }, { status: 400 });
+    }
+
+    const verifiedMethod = check.captureMethod || captureMethod || 'pix';
+    const releaseDate = calculateInfinitePayReleaseDate(verifiedMethod);
+    const paymentMethod = verifiedMethod === 'pix' ? 'INFINITEPAY_PIX' : 'INFINITEPAY_CARD';
+
+    const mergedMetadata = {
+      ...(typeof existing.metadata === 'object' && existing.metadata ? existing.metadata : {}),
+      infinitepay_invoice_slug: body.invoice_slug || null,
+      infinitepay_receipt_url: body.receipt_url || null,
+      infinitepay_installments: body.installments || null,
+      infinitepay_paid_amount_cents: check.paidAmountCents ?? body.paid_amount ?? null,
+      infinitepay_verified_at: new Date().toISOString()
+    };
+
+    // Atualizar o status no Supabase (com fallback caso coluna metadata ainda não exista)
+    const updatePayload: Record<string, any> = {
+      status: "APPROVED",
+      paid_at: new Date().toISOString(),
+      payment_method: paymentMethod,
+      release_date: releaseDate.toISOString(),
+      mp_payment_id: body.transaction_nsu || null,
+      metadata: mergedMetadata
+    };
+
+    let { error } = await supabaseAdmin
       .from("gift_transactions")
-      .update({
-        status: "APPROVED",
-        paid_at: new Date().toISOString(),
-        payment_method: paymentMethod,
-        release_date: releaseDate.toISOString(),
-        mp_payment_id: body.transaction_nsu || null, // ID único da transação InfinitePay
-      })
+      .update(updatePayload)
       .eq("id", transactionId);
+
+    if (error && (error.message?.includes('metadata') || error.details?.includes('metadata'))) {
+      delete updatePayload.metadata;
+      const retry = await supabaseAdmin
+        .from("gift_transactions")
+        .update(updatePayload)
+        .eq("id", transactionId);
+      error = retry.error;
+    }
 
     if (error) {
       console.error("[InfinitePay Webhook] Erro ao atualizar Supabase:", error);

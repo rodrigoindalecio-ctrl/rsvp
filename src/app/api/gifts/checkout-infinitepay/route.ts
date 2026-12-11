@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-admin";
+import { getRequestClientInfo } from "@/lib/terms";
 
 // InfinitePay Public Checkout Integration
 // This endpoint generates a payment link directly with InfinitePay
@@ -82,6 +83,9 @@ export async function POST(req: Request) {
 
     const cleanGuestName = String(guestName || '').replace(/<[^>]*>/g, '').trim().slice(0, 150);
     const cleanEmail = body.email ? String(body.email).replace(/<[^>]*>/g, '').trim().slice(0, 150) : '';
+    const cleanPhone = body.phone ? String(body.phone).replace(/<[^>]*>/g, '').trim().slice(0, 30) : '';
+    const acceptedGiftTerms = body.acceptedGiftTerms !== false;
+    const { ip: payerIp, userAgent, acceptLanguage } = getRequestClientInfo(req.headers);
 
     if (!cleanGuestName) {
       return NextResponse.json({ error: 'Nome do convidado é obrigatório' }, { status: 400 });
@@ -90,8 +94,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'E-mail do convidado é obrigatório' }, { status: 400 });
     }
 
+    const txMetadata = {
+      payer_ip: payerIp,
+      user_agent: userAgent,
+      accept_language: acceptLanguage,
+      guest_phone: cleanPhone || null,
+      terms_accepted: Boolean(acceptedGiftTerms),
+      terms_accepted_at: acceptedGiftTerms ? new Date().toISOString() : null
+    };
+
     // 1. Criar registro pendente no Banco de Dados (Supabase) - Usando supabaseAdmin para evitar bloqueios de RLS
-    const { error: dbError } = await supabaseAdmin.from("gift_transactions").insert({
+    const insertPayload: Record<string, any> = {
       id: transactionId,
       event_id: firstGift.event_id,
       guest_name: cleanGuestName,
@@ -104,8 +117,16 @@ export async function POST(req: Request) {
       tax_payer: taxPayer,
       status: "PENDING",
       payment_method: "infinitepay",
-      items: itemsForDb 
-    });
+      items: itemsForDb,
+      metadata: txMetadata
+    };
+
+    let { error: dbError } = await supabaseAdmin.from("gift_transactions").insert(insertPayload);
+    if (dbError && (dbError.message?.includes('metadata') || dbError.details?.includes('metadata'))) {
+      delete insertPayload.metadata;
+      const retry = await supabaseAdmin.from("gift_transactions").insert(insertPayload);
+      dbError = retry.error;
+    }
 
     if (dbError) {
       console.error("[InfinitePay] Erro ao salvar transação no DB:", dbError);
@@ -123,7 +144,8 @@ export async function POST(req: Request) {
       items: infinitePayItems,
       customer: {
         name: cleanGuestName,
-        email: cleanEmail
+        email: cleanEmail,
+        ...(cleanPhone ? { phone_number: cleanPhone } : {})
       }
     };
 

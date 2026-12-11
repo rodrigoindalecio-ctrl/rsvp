@@ -12,6 +12,7 @@ import { SharedLayout } from '@/app/components/shared-layout'
 import Link from 'next/link'
 import GiftManagementTab from '@/app/components/GiftManagementTab'
 import ChargebackAlertBanner from '@/app/components/ChargebackAlertBanner'
+import TermsReacceptModal from '@/app/components/TermsReacceptModal'
 import MuralMessagesTab from '@/app/components/MuralMessagesTab'
 import { OnboardingTour, TourStep } from '@/app/components/onboarding-tour'
 import { toast } from 'sonner'
@@ -572,6 +573,9 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* MODAL DE RE-ACEITE DE TERMOS v2.0 */}
+      <TermsReacceptModal />
 
       {/* ALERTA CRÍTICO DE CONTESTAÇÃO (CHARGEBACK) */}
       {eventId && activeTab !== 'gifts' && (

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { CURRENT_TERMS_VERSION, getRequestClientInfo } from '@/lib/terms'
 import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 
@@ -67,8 +68,7 @@ export async function POST(request: NextRequest) {
         }
 
         const cleanEmail = email.toLowerCase().trim()
-        const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1'
-        const userAgent = request.headers.get('user-agent') || 'desconhecido'
+        const { ip: clientIp, userAgent } = getRequestClientInfo(request.headers)
 
         // 2. Validar Turnstile se enviado
         if (turnstileToken) {
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
             consentIp: clientIp,
             consentUserAgent: userAgent,
             marketingOptIn: Boolean(marketingOptIn),
-            termsVersion: 'v1.0',
+            termsVersion: CURRENT_TERMS_VERSION,
             acceptedAt: new Date().toISOString()
         }
 

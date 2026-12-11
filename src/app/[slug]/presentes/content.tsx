@@ -23,7 +23,9 @@ export default function PresentsContent({ slug }: Props) {
 
     const [name, setName] = useState('')
     const [email, setEmail] = useState('')
+    const [phone, setPhone] = useState('')
     const [message, setMessage] = useState('')
+    const [acceptedGiftTerms, setAcceptedGiftTerms] = useState(false)
     const [submitting, setSubmitting] = useState(false)
     const [eventId, setEventId] = useState('')
     const [paymentMethod, setPaymentMethod] = useState<'STRIPE' | 'PIX_MP' | 'INFINITEPAY'>('INFINITEPAY')
@@ -59,8 +61,10 @@ export default function PresentsContent({ slug }: Props) {
         try {
             const savedName = localStorage.getItem('rsvp_guest_name');
             const savedEmail = localStorage.getItem('rsvp_guest_email');
+            const savedPhone = localStorage.getItem('rsvp_guest_phone');
             if (savedName) setName(savedName);
             if (savedEmail) setEmail(savedEmail);
+            if (savedPhone) setPhone(savedPhone);
         } catch (_) {}
     }, [slug, isCorrectEvent])
 
@@ -190,6 +194,7 @@ export default function PresentsContent({ slug }: Props) {
             try {
                 localStorage.setItem('rsvp_guest_name', trimmedName);
                 localStorage.setItem('rsvp_guest_email', trimmedEmail);
+                if (phone.trim()) localStorage.setItem('rsvp_guest_phone', phone.trim());
             } catch (_) {}
 
             const endpoint = `/api/gifts/checkout-infinitepay`;
@@ -203,6 +208,8 @@ export default function PresentsContent({ slug }: Props) {
                     total: selected ? getDisplayPrice(selected.price) : cartTotal,
                     guestName: trimmedName, 
                     email: trimmedEmail, 
+                    phone: phone.trim(),
+                    acceptedGiftTerms,
                     message: message.trim(),
                     eventId 
                 })
@@ -629,11 +636,29 @@ export default function PresentsContent({ slug }: Props) {
                                             <label className="text-[10px] font-black uppercase tracking-widest text-text-muted px-2">Seu E-mail *</label>
                                             <input required type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="seu@email.com" className="w-full p-4 bg-bg-light border border-border-soft rounded-2xl text-sm font-bold text-text-primary outline-none focus:border-brand focus:ring-4 focus:ring-brand/10 transition-all shadow-inner" />
                                         </div>
+                                        <div className="md:col-span-2 space-y-2">
+                                            <label className="text-[10px] font-black uppercase tracking-widest text-text-muted px-2">WhatsApp / Telefone *</label>
+                                            <input required type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="(11) 99999-9999" className="w-full p-4 bg-bg-light border border-border-soft rounded-2xl text-sm font-bold text-text-primary outline-none focus:border-brand focus:ring-4 focus:ring-brand/10 transition-all shadow-inner" />
+                                        </div>
                                     </div>
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black uppercase tracking-widest text-text-muted px-2">Deixe aqui um recadinho que será entregue ao casal</label>
                                         <textarea value={message} onChange={e => setMessage(e.target.value)} placeholder="Deixe um recado carinhoso para o casal..." className="w-full p-4 bg-bg-light border border-border-soft rounded-2xl text-sm font-bold text-text-primary outline-none focus:border-brand focus:ring-4 focus:ring-brand/10 transition-all resize-none h-24 shadow-inner" />
                                     </div>
+
+                                    <label className="flex items-start gap-3 p-3.5 rounded-2xl bg-bg-light border border-border-soft cursor-pointer text-[11px] text-text-secondary leading-snug">
+                                        <input
+                                            type="checkbox"
+                                            required
+                                            checked={acceptedGiftTerms}
+                                            onChange={e => setAcceptedGiftTerms(e.target.checked)}
+                                            className="mt-0.5 w-4 h-4 accent-brand rounded shrink-0"
+                                        />
+                                        <span>
+                                            Declaro que este pagamento refere-se a um <strong>presente em dinheiro</strong> para os anfitriões do evento (sem entrega física de produto) e concordo com os{' '}
+                                            <Link href="/termos" target="_blank" className="font-bold text-brand hover:underline">Termos de Uso</Link>.
+                                        </span>
+                                    </label>
 
                                     {/* MENSAGEM DE SEGURANÇA (Apenas Badge) */}
 
@@ -662,7 +687,7 @@ export default function PresentsContent({ slug }: Props) {
                                 <div className="grid grid-cols-2 gap-4">
                                     <button onClick={() => { setSelected(null); setIsCartOpen(false); setPendingTx(null); setQrCodeData(null); if(pollingRef.current) clearInterval(pollingRef.current); }} className="py-5 border border-border-soft bg-white rounded-[1.5rem] text-[10px] font-black uppercase tracking-[0.2em] text-text-muted hover:bg-bg-light transition-all shadow-sm">Voltar</button>
                                     {!qrCodeData ? (
-                                        <button type="submit" form="gift-form" disabled={submitting || (cart.length === 0 && !selected) || !name.trim() || !email.trim()} className="py-5 bg-brand text-white rounded-[1.5rem] text-[10px] font-black uppercase tracking-[0.2em] shadow-xl shadow-brand/20 hover:bg-brand-dark hover:-translate-y-1 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                                        <button type="submit" form="gift-form" disabled={submitting || (cart.length === 0 && !selected) || !name.trim() || !email.trim() || !phone.trim() || !acceptedGiftTerms} className="py-5 bg-brand text-white rounded-[1.5rem] text-[10px] font-black uppercase tracking-[0.2em] shadow-xl shadow-brand/20 hover:bg-brand-dark hover:-translate-y-1 active:scale-95 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
                                             {submitting ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : 'CONCLUIR 🎁'}
                                         </button>
                                     ) : (

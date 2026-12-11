@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { supabase } from '@/lib/supabase';
+import { calculateInfinitePayReleaseDate, verifyInfinitePayPayment } from '@/lib/infinitepay';
 import Stripe from 'stripe';
 
 // Impede o Next.js de tentar pré-renderizar esta rota GET como página estática no build
@@ -37,57 +38,33 @@ export async function GET(req: Request) {
 
             console.log('🔄 [Verify] Fallback InfinityPay | tx:', transactionId, '| transaction_nsu:', transactionNsu);
 
-            let isPaid = false;
-            let captureMethod = 'pix';
+            // 🔒 Nunca aprovar sem confirmação positiva da API payment_check da InfinitePay
+            const check = await verifyInfinitePayPayment({
+                orderNsu: transactionId,
+                transactionNsu,
+                slug: ipSlug
+            });
 
-            // Verificar com a API da InfinitePay se o pagamento realmente foi aprovado
-            if (transactionNsu && ipSlug) {
-                try {
-                    const checkRes = await fetch('https://api.checkout.infinitepay.io/payment_check', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({
-                            handle: process.env.INFINITEPAY_HANDLE || 'rodrigo-indalecio',
-                            order_nsu: transactionId,
-                            transaction_nsu: transactionNsu,
-                            slug: ipSlug,
-                        })
-                    });
-                    const checkData = await checkRes.json();
-                    console.log('[Verify InfinityPay] payment_check resposta:', JSON.stringify(checkData));
-
-                    if (checkData.paid === true) {
-                        isPaid = true;
-                        captureMethod = checkData.capture_method || 'pix';
-                    }
-                } catch (ipErr) {
-                    console.error('[Verify InfinityPay] Erro ao chamar payment_check:', ipErr);
-                    // Em caso de falha na API, aprovamos pelo contexto do redirect (redirect_url só é chamado após pagamento)
-                    isPaid = true;
-                }
-            } else {
-                // Sem os params da InfinitePay, confiamos no redirect (só ocorre após pagamento confirmado)
-                console.log('[Verify InfinityPay] Sem transaction_nsu/ip_slug — aprovando pelo redirect context.');
-                isPaid = true;
+            if (!check.paid) {
+                console.log('[Verify InfinityPay] Aguardando confirmação da operadora:', check.error || 'paid=false');
+                return NextResponse.json({ status: tx.status, pendingVerification: true });
             }
 
-            if (isPaid) {
-                const daysToRelease = 1; // Sempre D+1 para InfinityPay
-                const releaseDate = new Date();
-                releaseDate.setDate(releaseDate.getDate() + daysToRelease);
-                const paymentMethod = captureMethod === 'pix' ? 'INFINITEPAY_PIX' : 'INFINITEPAY_CARD';
+            const releaseDate = calculateInfinitePayReleaseDate(check.captureMethod);
+            const paymentMethod = check.captureMethod === 'pix' ? 'INFINITEPAY_PIX' : 'INFINITEPAY_CARD';
 
-                await supabaseAdmin
-                    .from('gift_transactions')
-                    .update({
-                        status: 'APPROVED',
-                        paid_at: new Date().toISOString(),
-                        payment_method: paymentMethod,
-                        release_date: releaseDate.toISOString(),
-                    })
-                    .eq('id', transactionId);
+            await supabaseAdmin
+                .from('gift_transactions')
+                .update({
+                    status: 'APPROVED',
+                    paid_at: new Date().toISOString(),
+                    payment_method: paymentMethod,
+                    release_date: releaseDate.toISOString(),
+                    mp_payment_id: transactionNsu || tx.mp_payment_id || null,
+                })
+                .eq('id', transactionId);
 
-                // 🔔 REAL-TIME
+            // 🔔 REAL-TIME
                 try {
                     await supabase.channel('gift_transactions').send({
                         type: 'broadcast', event: 'UPDATE', payload: { transactionId }
@@ -124,7 +101,7 @@ export async function GET(req: Request) {
                                     giftName: tx.gifts?.name || 'Presente em Dinheiro',
                                     amount: tx.amount_net,
                                     message: tx.message,
-                                    captureMethod: captureMethod,
+                                    captureMethod: check.captureMethod,
                                     ownerEmail: tx.events.created_by,
                                     coupleNames: settings?.coupleNames,
                                     eventSlug: settings?.slug || tx.events.slug,
@@ -142,9 +119,6 @@ export async function GET(req: Request) {
                 }
 
                 return NextResponse.json({ status: 'APPROVED' });
-            }
-
-            return NextResponse.json({ status: tx.status });
         }
 
         // ============================================================
