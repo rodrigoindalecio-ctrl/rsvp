@@ -11,6 +11,7 @@ import { formatDate } from '@/lib/date-utils'
 import { SharedLayout } from '@/app/components/shared-layout'
 import Link from 'next/link'
 import GiftManagementTab from '@/app/components/GiftManagementTab'
+import ChargebackAlertBanner from '@/app/components/ChargebackAlertBanner'
 import MuralMessagesTab from '@/app/components/MuralMessagesTab'
 import { OnboardingTour, TourStep } from '@/app/components/onboarding-tour'
 import { toast } from 'sonner'
@@ -571,6 +572,11 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {/* ALERTA CRÍTICO DE CONTESTAÇÃO (CHARGEBACK) */}
+      {eventId && activeTab !== 'gifts' && (
+        <ChargebackAlertBanner eventId={eventId as string} />
+      )}
 
       {/* TABS MENU */}
       <div className="flex flex-col sm:flex-row flex-wrap items-center justify-between mb-10 gap-4">

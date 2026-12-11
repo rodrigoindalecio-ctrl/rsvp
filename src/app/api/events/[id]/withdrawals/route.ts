@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { verifyEventOwnership } from '@/lib/verify-ownership';
+import { computeFinancialStats } from '@/lib/chargeback-helpers';
 
 export async function POST(
     req: NextRequest,
@@ -33,44 +34,41 @@ export async function POST(
             }, { status: 400 });
         }
 
-        // 3. Auditoria rigorosa de saldo no servidor
+        // 3. Auditoria rigorosa de saldo no servidor (incluindo retenções de chargebacks)
         const now = new Date();
-        const { data: approvedTransactions, error: txError } = await supabaseAdmin
-            .from('gift_transactions')
-            .select('id, amount_net, release_date')
-            .eq('event_id', eventId)
-            .eq('status', 'APPROVED');
+        const [txRes, wRes, cbRes] = await Promise.all([
+            supabaseAdmin
+                .from('gift_transactions')
+                .select('id, status, amount_net, release_date, withdrawal_id')
+                .eq('event_id', eventId)
+                .in('status', ['APPROVED', 'CHARGEBACK']),
+            supabaseAdmin
+                .from('withdrawals')
+                .select('id, amount, status')
+                .eq('event_id', eventId),
+            supabaseAdmin
+                .from('chargebacks')
+                .select('transaction_id, status, amount_net_retained')
+                .eq('event_id', eventId)
+        ]);
 
-        if (txError) {
-            console.error('[WITHDRAWAL TX FETCH ERROR]', txError);
+        if (txRes.error) {
+            console.error('[WITHDRAWAL TX FETCH ERROR]', txRes.error);
             return NextResponse.json({ error: 'Erro ao verificar saldo para saque.' }, { status: 500 });
         }
 
-        const totalReleasedNet = (approvedTransactions || []).reduce((acc, t) => {
-            if (!t.release_date || new Date(t.release_date) <= now) {
-                return acc + Number(t.amount_net || 0);
-            }
-            return acc;
-        }, 0);
-
-        const { data: existingWithdrawals, error: wFetchError } = await supabaseAdmin
-            .from('withdrawals')
-            .select('id, amount, status')
-            .eq('event_id', eventId);
-
-        if (wFetchError) {
-            console.error('[WITHDRAWAL FETCH ERROR]', wFetchError);
+        if (wRes.error) {
+            console.error('[WITHDRAWAL FETCH ERROR]', wRes.error);
             return NextResponse.json({ error: 'Erro ao verificar histórico de saques.' }, { status: 500 });
         }
 
-        const totalWithdrawn = (existingWithdrawals || [])
-            .filter(w => {
-                const st = (w.status || 'pending').toUpperCase();
-                return st === 'COMPLETED' || st === 'PENDING';
-            })
-            .reduce((acc, w) => acc + Number(w.amount || 0), 0);
-
-        const realAvailable = Math.max(0, Math.round((totalReleasedNet - totalWithdrawn) * 100) / 100);
+        const chargebacksList = cbRes.error ? [] : (cbRes.data || []);
+        const { availableNet: realAvailable } = computeFinancialStats({
+            transactions: (txRes.data || []) as any[],
+            withdrawals: (wRes.data || []) as any[],
+            chargebacks: chargebacksList as any[],
+            now
+        });
 
         if (realAvailable <= 0) {
             return NextResponse.json({ error: 'Você não possui saldo disponível para resgate no momento.' }, { status: 400 });

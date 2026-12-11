@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Gift, Heart, Plus, Trash2, Edit2, Wallet, ArrowUpRight, CheckCircle2, AlertCircle, Sparkles, MessageSquare, ShieldCheck, X, Check, Info, Mail, Send, Upload, Camera, Image as ImageIcon, Clock, ChevronDown } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { uploadImageToStorage } from '@/lib/storage-upload';
+import ChargebackAlertBanner from '@/app/components/ChargebackAlertBanner';
 import Image from 'next/image';
 
 
@@ -58,10 +59,11 @@ interface Props {
 export default function GiftManagementTab({ eventId }: Props) {
     const router = useRouter();
     const [gifts, setGifts] = useState<any[]>([]);
-    const [stats, setStats] = useState({ totalNet: 0, pendingNet: 0, availableNet: 0 });
+    const [stats, setStats] = useState({ totalNet: 0, pendingNet: 0, retainedNet: 0, availableNet: 0 });
     const [settings, setSettings] = useState<any>({ giftListEnabled: false, taxPayer: 'COUPLE', slug: '' });
     const [transactions, setTransactions] = useState<any[]>([]);
     const [withdrawals, setWithdrawals] = useState<any[]>([]);
+    const [chargebacks, setChargebacks] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [savingSettings, setSavingSettings] = useState(false);
     const [importing, setImporting] = useState(false);
@@ -177,10 +179,23 @@ export default function GiftManagementTab({ eventId }: Props) {
             )
             .subscribe();
 
+        const chargebackChannel = supabase
+            .channel(`chargebacks-updates-${eventId}`)
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'chargebacks', filter: `event_id=eq.${eventId}` },
+                () => {
+                    debouncedFetchData();
+                    showToast('Atenção: há uma atualização sobre contestação (chargeback) na sua lista.', 'error');
+                }
+            )
+            .subscribe();
+
         return () => {
             if (fetchDebounceRef.current) clearTimeout(fetchDebounceRef.current);
             supabase.removeChannel(giftChannel);
             supabase.removeChannel(withdrawalChannel);
+            supabase.removeChannel(chargebackChannel);
         };
     }, [eventId]);
 
@@ -191,10 +206,11 @@ export default function GiftManagementTab({ eventId }: Props) {
             const data = await res.json();
             if (data && !data.error) {
                 setGifts(data.gifts || []);
-                setStats(data.stats || { totalNet: 0, pendingNet: 0, availableNet: 0 });
+                setStats(data.stats || { totalNet: 0, pendingNet: 0, retainedNet: 0, availableNet: 0 });
                 setSettings(data.settings || { giftListEnabled: false, taxPayer: 'COUPLE', slug: '' });
                 setTransactions(data.transactions || []);
                 setWithdrawals(data.withdrawals || []);
+                setChargebacks(data.chargebacks || []);
             }
         } catch (error) {
             console.error(error);
@@ -777,6 +793,9 @@ export default function GiftManagementTab({ eventId }: Props) {
                 </div>
             )}
 
+            {/* BANNER DE ALERTA CRÍTICO DE CONTESTAÇÃO (CHARGEBACK) */}
+            <ChargebackAlertBanner eventId={eventId} chargebacks={chargebacks} />
+
             {/* CABEÇALHO */}
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                 <div>
@@ -816,6 +835,11 @@ export default function GiftManagementTab({ eventId }: Props) {
                     <div className="relative z-10">
                         <p className="text-[10px] font-black uppercase tracking-widest text-white/70 mb-6 flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-white animate-pulse shadow-[0_0_8px_white]" /> Saldo Disponível P/ Saque</p>
                         <h3 className="text-4xl font-black drop-shadow-md tracking-tight text-white">R$ {Number(stats.availableNet || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</h3>
+                        {Number(stats.retainedNet || 0) > 0 && (
+                            <p className="mt-2 text-[10px] font-black uppercase tracking-wider text-rose-100 bg-rose-900/50 border border-rose-300/30 rounded-xl px-3 py-1.5 inline-block">
+                                Retenção por contestação: -R$ {Number(stats.retainedNet).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                            </p>
+                        )}
                         
                         {(() => {
                             const pendingW = withdrawals?.find(w => (w.status || '').toUpperCase() === 'PENDING');

@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { verifyEventOwnership } from '@/lib/verify-ownership';
+import {
+    computeFinancialStats,
+    crossReferenceTransactionEvidence,
+    resolveEvidenceUrls
+} from '@/lib/chargeback-helpers';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +26,8 @@ export async function GET(
             { data: gifts },
             { data: transactions },
             { data: withdrawals },
-            { data: rsvpMessages }
+            { data: rsvpMessages },
+            chargebacksRes
         ] = await Promise.all([
             supabaseAdmin
                 .from('events')
@@ -35,14 +41,14 @@ export async function GET(
                 .order('order', { ascending: true }),
             supabaseAdmin
                 .from('gift_transactions')
-                .select('id, guest_name, guest_email, amount_bruto, amount_net, amount_fee, message, created_at, status, release_date')
+                .select('id, guest_name, guest_email, amount_bruto, amount_net, amount_fee, message, created_at, paid_at, status, release_date, withdrawal_id, mp_payment_id, payment_method, items')
                 .eq('event_id', eventId)
-                .eq('status', 'APPROVED')
+                .in('status', ['APPROVED', 'CHARGEBACK'])
                 .order('created_at', { ascending: false }),
             supabaseAdmin
                 .from('withdrawals')
                 .select(`
-                    id, amount, status, requested_at, pix_key, receipt_url, rejection_reason,
+                    id, amount, status, requested_at, completed_at, pix_key, receipt_url, rejection_reason,
                     gift_transactions (id, guest_name, amount_bruto, amount_net)
                 `)
                 .eq('event_id', eventId),
@@ -52,37 +58,45 @@ export async function GET(
                 .eq('event_id', eventId)
                 .not('message', 'is', null)
                 .neq('message', '')
-                .order('confirmed_at', { ascending: false })
+                .order('confirmed_at', { ascending: false }),
+            supabaseAdmin
+                .from('chargebacks')
+                .select('*')
+                .eq('event_id', eventId)
+                .order('created_at', { ascending: false })
         ]);
 
         if (eventError || !event) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-        const now = new Date();
-        const stats = (transactions || []).reduce((acc: any, t: any) => {
-            const net = Number(t.amount_net || 0);
-            acc.totalNet += net;
-            if (t.release_date && new Date(t.release_date) > now) {
-                acc.pendingNet += net;
-            } else {
-                acc.availableNet += net;
-            }
-            return acc;
-        }, { totalNet: 0, pendingNet: 0, availableNet: 0 });
+        const chargebacksList = chargebacksRes.error ? [] : (chargebacksRes.data || []);
 
-        const totalWithdrawn = (withdrawals || [])
-            .filter((w: any) => {
-                const st = (w.status || 'pending').toUpperCase();
-                return st === 'COMPLETED' || st === 'PENDING';
+        const stats = computeFinancialStats({
+            transactions: (transactions || []) as any[],
+            withdrawals: (withdrawals || []) as any[],
+            chargebacks: chargebacksList as any[]
+        });
+
+        const enrichedChargebacks = await Promise.all(
+            chargebacksList.map(async (cb: any) => {
+                const [resolvedEvidenceUrls, context] = await Promise.all([
+                    resolveEvidenceUrls(cb.evidence_urls),
+                    crossReferenceTransactionEvidence(cb.transaction_id).catch(() => null)
+                ]);
+                return {
+                    ...cb,
+                    amount_gross: Number(cb.amount_gross || 0),
+                    amount_net_retained: Number(cb.amount_net_retained || 0),
+                    evidence_urls: resolvedEvidenceUrls,
+                    context
+                };
             })
-            .reduce((acc: any, w: any) => acc + Number(w.amount || 0), 0);
+        );
 
-        stats.availableNet = Math.max(0, Math.round((stats.availableNet - totalWithdrawn) * 100) / 100);
-        stats.totalNet = Math.round(stats.totalNet * 100) / 100;
-        stats.pendingNet = Math.round(stats.pendingNet * 100) / 100;
+        const approvedTransactions = (transactions || []).filter((t: any) => String(t.status || '').toUpperCase() === 'APPROVED');
 
         // Combinar transações de presentes com recados do RSVP
-        // Só inclui presentes que possuam mensagem real (não excluídas do mural)
-        const giftMessages = (transactions || [])
+        // Só inclui presentes aprovados que possuam mensagem real (não excluídas do mural)
+        const giftMessages = approvedTransactions
             .filter((t: any) => t.message !== null && t.message !== undefined && t.message !== '')
             .map((t: any) => ({
             id: t.id,
@@ -111,12 +125,19 @@ export async function GET(
              amount: Number(t.amount_bruto || t.amount || t.amount_net || 0),
              amountNet: Number(t.amount_net || 0),
              message: t.message,
-             createdAt: t.created_at
+             status: t.status,
+             mpPaymentId: t.mp_payment_id || null,
+             paymentMethod: t.payment_method || null,
+             withdrawalId: t.withdrawal_id || null,
+             items: Array.isArray(t.items) ? t.items : [],
+             createdAt: t.created_at,
+             paidAt: t.paid_at || null
         }));
 
         return NextResponse.json({
             gifts: gifts || [],
             stats,
+            chargebacks: enrichedChargebacks,
             settings: {
                 giftListEnabled: event.gift_list_enabled || false,
                 taxPayer: event.tax_payer || 'COUPLE',

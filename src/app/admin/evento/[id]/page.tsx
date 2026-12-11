@@ -8,6 +8,7 @@ import { useRouter, useParams } from 'next/navigation'
 import { useEffect, useState, useMemo } from 'react'
 import { ConfirmDialog } from '@/app/components/confirm-dialog'
 import { SharedLayout } from '@/app/components/shared-layout'
+import AdminChargebackModal from '@/app/components/AdminChargebackModal'
 import ExcelJS from 'exceljs'
 import { formatDate } from '@/lib/date-utils'
 import { toast } from 'sonner'
@@ -50,10 +51,15 @@ function AdminEventoPageContent() {
     totalNet: number;
     availableNet: number;
     pendingNet: number;
+    retainedNet: number;
     totalBruto: number;
     count: number;
-  }>({ totalNet: 0, availableNet: 0, pendingNet: 0, totalBruto: 0, count: 0 })
+  }>({ totalNet: 0, availableNet: 0, pendingNet: 0, retainedNet: 0, totalBruto: 0, count: 0 })
   const [recentTransactions, setRecentTransactions] = useState<any[]>([])
+  const [allTransactions, setAllTransactions] = useState<any[]>([])
+  const [showAllTransactions, setShowAllTransactions] = useState(false)
+  const [eventChargebacks, setEventChargebacks] = useState<any[]>([])
+  const [chargebackTxId, setChargebackTxId] = useState<string | null>(null)
   const [giftsListCount, setGiftsListCount] = useState(0)
   const [loadingGifts, setLoadingGifts] = useState(true)
 
@@ -64,24 +70,30 @@ function AdminEventoPageContent() {
     }
   }, [events, eventId])
 
-  useEffect(() => {
+  const loadEventGiftsData = () => {
     if (!eventId) return
     setLoadingGifts(true)
-    fetch(`/api/events/${eventId}/gifts`)
+    fetch(`/api/events/${eventId}/gifts?_t=${Date.now()}`, { cache: 'no-store' })
       .then(r => r.json())
       .then(data => {
         if (data.stats) {
-          const totalBruto = (data.transactions || []).reduce((acc: number, t: any) => acc + (t.amount || 0), 0)
+          const approvedList = (data.transactions || []).filter((t: any) => (t.status || 'APPROVED') === 'APPROVED')
+          const totalBruto = approvedList.reduce((acc: number, t: any) => acc + (t.amount || 0), 0)
           setGiftStats({
             totalNet: data.stats.totalNet || 0,
             availableNet: data.stats.availableNet || 0,
             pendingNet: data.stats.pendingNet || 0,
+            retainedNet: data.stats.retainedNet || 0,
             totalBruto: totalBruto,
-            count: (data.transactions || []).length
+            count: approvedList.length
           })
         }
         if (data.transactions) {
+          setAllTransactions(data.transactions)
           setRecentTransactions(data.transactions.slice(0, 5))
+        }
+        if (data.chargebacks) {
+          setEventChargebacks(data.chargebacks)
         }
         if (data.gifts) {
           setGiftsListCount(data.gifts.length)
@@ -89,7 +101,43 @@ function AdminEventoPageContent() {
       })
       .catch(err => console.error('Erro ao carregar métricas de presentes:', err))
       .finally(() => setLoadingGifts(false))
+  }
+
+  useEffect(() => {
+    loadEventGiftsData()
   }, [eventId])
+
+  const handleUpdateChargebackStatus = async (chargebackId: string, status: string) => {
+    try {
+      const res = await fetch('/api/admin/chargebacks', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chargebackId, status })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Erro ao atualizar status')
+      toast.success(`Status da contestação atualizado para ${status}.`)
+      loadEventGiftsData()
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao atualizar status do chargeback.')
+    }
+  }
+
+  const handleResendChargebackEmail = async (chargebackId: string) => {
+    try {
+      const res = await fetch('/api/admin/chargebacks/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chargebackId })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Erro ao enviar e-mail')
+      toast.success(`E-mail de contestação reenviado para ${data.recipientEmail}.`)
+      loadEventGiftsData()
+    } catch (err: any) {
+      toast.error(err.message || 'Erro ao reenviar e-mail.')
+    }
+  }
 
   const countdownText = useMemo(() => {
     if (!event?.eventSettings?.eventDate) return null
@@ -638,33 +686,70 @@ function AdminEventoPageContent() {
 
             {/* Feed dos Últimos Presentes Recebidos */}
             <div className="mb-6">
-              <div className="flex items-center justify-between mb-3">
-                <p className="text-[10px] font-black text-text-muted uppercase tracking-widest">Últimas Contribuições</p>
-                <a href={`/${slug}/presentes`} target="_blank" rel="noopener noreferrer" className="text-[9px] font-black text-brand uppercase tracking-wider hover:underline">
-                  Ver no Site ↗
-                </a>
+              <div className="flex items-center justify-between mb-3 gap-2">
+                <p className="text-[10px] font-black text-text-muted uppercase tracking-widest">
+                  Contribuições ({allTransactions.length})
+                </p>
+                <div className="flex items-center gap-3">
+                  {allTransactions.length > 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllTransactions((prev) => !prev)}
+                      className="text-[9px] font-black text-text-muted uppercase tracking-wider hover:text-brand"
+                    >
+                      {showAllTransactions ? 'Ver menos' : `Ver todas (${allTransactions.length})`}
+                    </button>
+                  )}
+                  <a href={`/${slug}/presentes`} target="_blank" rel="noopener noreferrer" className="text-[9px] font-black text-brand uppercase tracking-wider hover:underline">
+                    Ver no Site ↗
+                  </a>
+                </div>
               </div>
 
-              {recentTransactions.length > 0 ? (
-                <div className="space-y-2">
-                  {recentTransactions.map((tx: any) => (
-                    <div key={tx.id} className="bg-bg-light border border-border-soft rounded-xl p-3 flex items-center justify-between gap-3 text-xs">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="w-7 h-7 bg-brand-pale text-brand rounded-lg flex items-center justify-center shrink-0 font-black text-[10px]">
-                          🎁
-                        </span>
-                        <div className="truncate">
-                          <p className="font-bold text-text-primary truncate">{tx.guestName || 'Convidado Anônimo'}</p>
-                          <p className="text-[9px] text-text-muted">
-                            {tx.createdAt ? formatDate(tx.createdAt, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-'}
-                          </p>
+              {allTransactions.length > 0 ? (
+                <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
+                  {(showAllTransactions ? allTransactions : recentTransactions).map((tx: any) => {
+                    const isChargeback = String(tx.status || '').toUpperCase() === 'CHARGEBACK'
+                    const isApproved = !tx.status || String(tx.status).toUpperCase() === 'APPROVED'
+                    return (
+                      <div key={tx.id} className={`border rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs ${isChargeback ? 'bg-danger-light/50 border-danger/30' : 'bg-bg-light border-border-soft'}`}>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 font-black text-[10px] ${isChargeback ? 'bg-danger-light text-danger' : 'bg-brand-pale text-brand'}`}>
+                            {isChargeback ? '⚠️' : '🎁'}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <p className="font-bold text-text-primary truncate">{tx.guestName || 'Convidado Anônimo'}</p>
+                              {isChargeback && (
+                                <span className="px-2 py-0.5 rounded-full bg-danger text-white text-[8px] font-black uppercase tracking-wider">
+                                  CHARGEBACK
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[9px] text-text-muted truncate">
+                              {tx.createdAt ? formatDate(tx.createdAt, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '-'}
+                              {tx.guestEmail ? ` • ${tx.guestEmail}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0">
+                          <span className={`font-black ${isChargeback ? 'text-danger line-through' : 'text-brand'}`}>
+                            {formatCurrency(tx.amount || tx.amountNet)}
+                          </span>
+                          {isApproved && (
+                            <button
+                              type="button"
+                              onClick={() => setChargebackTxId(tx.id)}
+                              className="px-2.5 py-1.5 rounded-lg bg-danger-light text-danger border border-danger/20 hover:bg-danger hover:text-white text-[9px] font-black uppercase tracking-wider transition-all"
+                              title="Registrar Chargeback / Contestação"
+                            >
+                              Registrar Chargeback
+                            </button>
+                          )}
                         </div>
                       </div>
-                      <span className="font-black text-brand shrink-0">
-                        {formatCurrency(tx.amount || tx.amountNet)}
-                      </span>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               ) : (
                 <div className="bg-bg-light/60 border border-border-soft rounded-2xl p-4 text-center">
@@ -679,6 +764,56 @@ function AdminEventoPageContent() {
                 </div>
               )}
             </div>
+
+            {/* Contestações / Chargebacks Registrados */}
+            {eventChargebacks.length > 0 && (
+              <div className="mb-6 pt-4 border-t border-border-soft space-y-2">
+                <div className="flex items-center justify-between">
+                  <p className="text-[10px] font-black text-danger uppercase tracking-widest">
+                    Contestações (Chargebacks) ({eventChargebacks.length})
+                  </p>
+                  {giftStats.retainedNet > 0 && (
+                    <span className="text-[10px] font-black text-danger">
+                      Retido: {formatCurrency(giftStats.retainedNet)}
+                    </span>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  {eventChargebacks.map((cb: any) => (
+                    <div key={cb.id} className="bg-danger-light/40 border border-danger/20 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="font-bold text-text-primary truncate">
+                          {cb.context?.transaction?.guest_name || 'Transação contestada'} • {formatCurrency(cb.amount_gross)}
+                        </p>
+                        <p className="text-[10px] text-text-muted">
+                          Retenção líquida: <strong>{formatCurrency(cb.amount_net_retained)}</strong>
+                          {cb.notified_couple_at ? ` • Notificado em ${formatDate(cb.notified_couple_at)}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <select
+                          value={cb.status}
+                          onChange={(e) => handleUpdateChargebackStatus(cb.id, e.target.value)}
+                          className="px-2 py-1 rounded-lg bg-white border border-border-soft text-[10px] font-black uppercase text-text-primary outline-none"
+                        >
+                          <option value="OPEN">OPEN</option>
+                          <option value="DISPUTING">DISPUTING</option>
+                          <option value="RECOVERED">RECOVERED</option>
+                          <option value="DEDUCTED">DEDUCTED</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => handleResendChargebackEmail(cb.id)}
+                          className="px-2.5 py-1 rounded-lg bg-white border border-border-soft text-[9px] font-black uppercase text-brand hover:bg-brand hover:text-white transition-all"
+                        >
+                          Reenviar E-mail
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Botões de Ação da Lista */}
@@ -937,6 +1072,16 @@ function AdminEventoPageContent() {
       />
 
       {/* MODAL QR CODE DO EVENTO */}
+      <AdminChargebackModal
+        isOpen={!!chargebackTxId}
+        transactionId={chargebackTxId}
+        eventId={eventId}
+        onClose={() => setChargebackTxId(null)}
+        onSuccess={() => {
+          toast.success('Chargeback registrado e casal notificado com sucesso!')
+          loadEventGiftsData()
+        }}
+      />
       {showQrModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="bg-surface rounded-3xl border border-border-soft p-8 max-w-sm w-full shadow-2xl relative flex flex-col items-center text-center animate-in zoom-in-95 duration-200">
