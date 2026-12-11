@@ -79,6 +79,10 @@ export default function GiftManagementTab({ eventId }: Props) {
     const [dismissedRejectionIds, setDismissedRejectionIds] = useState<string[]>([]);
     const [uploadingImage, setUploadingImage] = useState(false);
     const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+    const [pixOtpModalOpen, setPixOtpModalOpen] = useState(false);
+    const [pixOtpCode, setPixOtpCode] = useState('');
+    const [pixOtpMaskedEmail, setPixOtpMaskedEmail] = useState('');
+    const [sendingPixOtp, setSendingPixOtp] = useState(false);
 
     const toggleCategory = (category: string) => {
         setExpandedCategories(prev => ({
@@ -219,17 +223,43 @@ export default function GiftManagementTab({ eventId }: Props) {
         }
     };
 
-    const handleSaveSettings = async (e: React.FormEvent) => {
+    const requestPixOtp = async () => {
+        setSendingPixOtp(true);
+        try {
+            const res = await fetch(`/api/events/${eventId}/pix-otp`, { method: 'POST' });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Erro ao enviar código.');
+            setPixOtpMaskedEmail(data.maskedEmail || 'seu e-mail');
+            setPixOtpModalOpen(true);
+            showToast(`Código de segurança enviado para ${data.maskedEmail || 'seu e-mail'}!`, 'info');
+        } catch (err: any) {
+            showToast(err.message || 'Erro ao enviar código por e-mail.', 'error');
+        } finally {
+            setSendingPixOtp(false);
+        }
+    };
+
+    const handleSaveSettings = async (e: React.FormEvent, otpOverride?: string) => {
         e.preventDefault();
         setSavingSettings(true);
         try {
             const res = await fetch(`/api/events/${eventId}/gift-settings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(settings)
+                body: JSON.stringify({
+                    ...settings,
+                    ...(otpOverride ? { pixOtpCode: otpOverride } : {})
+                })
             });
             const data = await res.json();
+            if (res.status === 403 && data.error === 'OTP_REQUIRED') {
+                setPixOtpCode('');
+                await requestPixOtp();
+                return;
+            }
             if (!res.ok) throw new Error(data.error);
+            setPixOtpModalOpen(false);
+            setPixOtpCode('');
             showToast('Configurações salvas com sucesso!', 'success');
         } catch (error: any) {
             showToast(error.message || 'Erro ao salvar configurações.', 'error');
@@ -789,6 +819,67 @@ export default function GiftManagementTab({ eventId }: Props) {
                         >
                             Fechar (não mostrar mais)
                         </button>
+                    </div>
+                </div>
+            )}
+
+            {/* MODAL DE CONFIRMAÇÃO OTP PARA ALTERAÇÃO DE CHAVE PIX */}
+            {pixOtpModalOpen && (
+                <div className="fixed inset-0 z-[260] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in">
+                    <div className="bg-surface border border-border-soft rounded-[2rem] w-full max-w-md shadow-2xl p-8 space-y-5 animate-in zoom-in-95">
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                                <div className="w-11 h-11 rounded-2xl bg-brand-pale text-brand flex items-center justify-center shrink-0">
+                                    <ShieldCheck size={22} />
+                                </div>
+                                <div>
+                                    <p className="text-[10px] font-black uppercase tracking-widest text-brand">Segurança Financeira</p>
+                                    <h3 className="text-lg font-serif text-text-primary">Confirmar Alteração de PIX</h3>
+                                </div>
+                            </div>
+                            <button type="button" onClick={() => setPixOtpModalOpen(false)} className="opacity-50 hover:opacity-100">
+                                <X size={18} />
+                            </button>
+                        </div>
+                        <p className="text-xs text-text-secondary leading-relaxed">
+                            Para proteger seus resgates, enviamos um código de 6 dígitos para <strong>{pixOtpMaskedEmail}</strong>. Digite-o abaixo para confirmar a nova chave PIX.
+                        </p>
+                        <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={pixOtpCode}
+                            onChange={(e) => setPixOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="000000"
+                            className="w-full px-4 py-4 bg-bg-light border border-border-soft rounded-2xl text-center text-2xl font-black tracking-[0.4em] text-text-primary outline-none focus:border-brand"
+                        />
+                        <div className="flex items-center justify-between text-[11px]">
+                            <button
+                                type="button"
+                                onClick={requestPixOtp}
+                                disabled={sendingPixOtp}
+                                className="font-bold text-brand hover:underline disabled:opacity-50"
+                            >
+                                {sendingPixOtp ? 'Reenviando...' : 'Reenviar código'}
+                            </button>
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setPixOtpModalOpen(false)}
+                                    className="px-4 py-2.5 rounded-xl border border-border-soft text-[10px] font-black uppercase tracking-widest text-text-muted"
+                                >
+                                    Cancelar
+                                </button>
+                                <button
+                                    type="button"
+                                    disabled={pixOtpCode.length !== 6 || savingSettings}
+                                    onClick={(e) => handleSaveSettings(e as any, pixOtpCode)}
+                                    className="px-5 py-2.5 rounded-xl bg-brand text-white text-[10px] font-black uppercase tracking-widest disabled:opacity-50"
+                                >
+                                    {savingSettings ? 'Validando...' : 'Confirmar'}
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}

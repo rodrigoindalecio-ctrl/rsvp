@@ -5,11 +5,15 @@ import { ProtectedRoute } from '@/lib/protected-route'
 import { useAdmin } from '@/lib/admin-context'
 import { useEffect, useState, useMemo } from 'react'
 import { supabase } from '@/lib/supabase'
+import Link from 'next/link'
 
 function AdminReportsContent() {
     const { events, loading: adminLoading } = useAdmin()
     const [allGuests, setAllGuests] = useState<any[]>([])
     const [loading, setLoading] = useState(true)
+    const [activeSection, setActiveSection] = useState<'risk' | 'rsvp'>('risk')
+    const [riskData, setRiskData] = useState<{ summary: any; events: any[] } | null>(null)
+    const [loadingRisk, setLoadingRisk] = useState(true)
 
     useEffect(() => {
         async function fetchAllData() {
@@ -28,6 +32,15 @@ function AdminReportsContent() {
             }
         }
         fetchAllData()
+
+        setLoadingRisk(true)
+        fetch('/api/admin/risk?_t=' + Date.now(), { cache: 'no-store' })
+            .then(r => r.json())
+            .then(d => {
+                if (!d.error) setRiskData(d)
+            })
+            .catch(err => console.error('Erro ao carregar painel de risco:', err))
+            .finally(() => setLoadingRisk(false))
     }, [])
 
     const metrics = useMemo(() => {
@@ -108,10 +121,147 @@ function AdminReportsContent() {
         <SharedLayout
             role="admin"
             title="Dashboard Global"
-            subtitle="Análise estatística de toda a plataforma"
+            subtitle="Risco, conciliação financeira e estatísticas de RSVP"
         >
             <div className="space-y-6 md:space-y-10">
 
+                {/* SELETOR DE VISÃO */}
+                <div className="flex flex-wrap gap-3">
+                    <button
+                        type="button"
+                        onClick={() => setActiveSection('risk')}
+                        className={`px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all border ${activeSection === 'risk' ? 'bg-brand text-white border-brand shadow-lg' : 'bg-white text-text-muted border-border-soft hover:border-brand/30'}`}
+                    >
+                        Risco & Conciliação Financeira
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setActiveSection('rsvp')}
+                        className={`px-6 py-3 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all border ${activeSection === 'rsvp' ? 'bg-brand text-white border-brand shadow-lg' : 'bg-white text-text-muted border-border-soft hover:border-brand/30'}`}
+                    >
+                        Estatísticas Globais de RSVP
+                    </button>
+                </div>
+
+                {activeSection === 'risk' && (
+                    <div className="space-y-6">
+                        {loadingRisk || !riskData ? (
+                            <div className="bg-white rounded-[2rem] p-12 border border-border-soft text-center text-xs font-bold uppercase tracking-widest text-text-muted">
+                                Calculando conciliação financeira...
+                            </div>
+                        ) : (
+                            <>
+                                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                                    <div className="bg-white rounded-[2rem] p-6 border border-border-soft shadow-sm">
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Volume Bruto Aprovado</p>
+                                        <p className="text-2xl font-black text-text-primary">
+                                            R$ {Number(riskData.summary.totalGrossVolume || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                        </p>
+                                        <p className="text-[10px] text-text-muted mt-1">
+                                            Cartão: R$ {Number(riskData.summary.totalCardVolume || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} • PIX: R$ {Number(riskData.summary.totalPixVolume || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                        </p>
+                                    </div>
+                                    <div className="bg-white rounded-[2rem] p-6 border border-border-soft shadow-sm">
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Retido por Chargeback</p>
+                                        <p className="text-2xl font-black text-danger">
+                                            R$ {Number(riskData.summary.totalRetainedChargebacks || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                        </p>
+                                        <p className="text-[10px] text-text-muted mt-1">
+                                            {riskData.summary.totalChargebacks || 0} contestação(ões) registrada(s)
+                                        </p>
+                                    </div>
+                                    <div className="bg-white rounded-[2rem] p-6 border border-border-soft shadow-sm">
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Eventos com Saldo Negativo</p>
+                                        <p className={`text-2xl font-black ${riskData.summary.negativeEventsCount > 0 ? 'text-danger' : 'text-emerald-600'}`}>
+                                            {riskData.summary.negativeEventsCount || 0}
+                                        </p>
+                                        <p className="text-[10px] text-text-muted mt-1">Aguardando compensação</p>
+                                    </div>
+                                    <div className="bg-white rounded-[2rem] p-6 border border-border-soft shadow-sm">
+                                        <p className="text-[10px] font-black uppercase tracking-widest text-text-muted mb-2">Saques Pendentes</p>
+                                        <p className="text-2xl font-black text-warning">
+                                            R$ {Number(riskData.summary.totalPendingWithdrawals || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                        </p>
+                                        <p className="text-[10px] text-text-muted mt-1">Em análise na fila</p>
+                                    </div>
+                                </div>
+
+                                <div className="bg-white rounded-[2rem] border border-border-soft shadow-sm overflow-hidden">
+                                    <div className="p-6 border-b border-border-soft flex items-center justify-between">
+                                        <div>
+                                            <h3 className="text-lg font-serif text-text-primary">Conciliação & Exposição por Evento</h3>
+                                            <p className="text-xs text-text-muted">Eventos ordenados por nível de risco (saldo negativo, chargebacks e proporção de cartão).</p>
+                                        </div>
+                                    </div>
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left text-xs">
+                                            <thead className="bg-bg-light text-[10px] font-black uppercase tracking-wider text-text-muted border-b border-border-soft">
+                                                <tr>
+                                                    <th className="px-5 py-4">Evento / Noivos</th>
+                                                    <th className="px-5 py-4">Risco</th>
+                                                    <th className="px-5 py-4">Líquido Gerado</th>
+                                                    <th className="px-5 py-4">Já Sacado</th>
+                                                    <th className="px-5 py-4">Retido CB</th>
+                                                    <th className="px-5 py-4">Saldo Disponível</th>
+                                                    <th className="px-5 py-4">% Cartão</th>
+                                                    <th className="px-5 py-4 text-right">Ação</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-border-soft">
+                                                {riskData.events.map((ev: any) => (
+                                                    <tr key={ev.eventId} className="hover:bg-bg-light/50">
+                                                        <td className="px-5 py-4">
+                                                            <p className="font-bold text-text-primary">{ev.coupleNames}</p>
+                                                            <p className="text-[10px] text-text-muted">{ev.ownerEmail}</p>
+                                                        </td>
+                                                        <td className="px-5 py-4">
+                                                            <span className={`px-2.5 py-1 rounded-full text-[9px] font-black uppercase ${ev.riskLevel === 'CRITICAL' ? 'bg-danger-light text-danger' : ev.riskLevel === 'WATCH' ? 'bg-warning-light text-warning-dark' : 'bg-emerald-50 text-emerald-700'}`}>
+                                                                {ev.riskLevel === 'CRITICAL' ? 'CRÍTICO' : ev.riskLevel === 'WATCH' ? 'ATENÇÃO' : 'NORMAL'}
+                                                            </span>
+                                                        </td>
+                                                        <td className="px-5 py-4 font-bold">
+                                                            R$ {Number(ev.totalNet).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className="px-5 py-4 text-text-secondary">
+                                                            R$ {Number(ev.completedWithdrawn).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className="px-5 py-4 font-bold text-danger">
+                                                            {ev.retainedNet > 0 ? `R$ ${Number(ev.retainedNet).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : '-'}
+                                                        </td>
+                                                        <td className={`px-5 py-4 font-black ${ev.availableNet < 0 ? 'text-danger' : 'text-emerald-700'}`}>
+                                                            R$ {Number(ev.availableNet).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                                                        </td>
+                                                        <td className="px-5 py-4">
+                                                            {ev.cardSharePercent}% ({ev.cardCount}/{ev.cardCount + ev.pixCount})
+                                                        </td>
+                                                        <td className="px-5 py-4 text-right">
+                                                            <Link
+                                                                href={`/admin/evento/${ev.eventId}`}
+                                                                className="px-3 py-1.5 rounded-lg bg-brand-pale text-brand font-black text-[10px] uppercase hover:bg-brand hover:text-white transition-all"
+                                                            >
+                                                                Abrir
+                                                            </Link>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                                {riskData.events.length === 0 && (
+                                                    <tr>
+                                                        <td colSpan={8} className="px-5 py-10 text-center text-text-muted italic">
+                                                            Nenhum evento com movimentação financeira ainda.
+                                                        </td>
+                                                    </tr>
+                                                )}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </>
+                        )}
+                    </div>
+                )}
+
+                {activeSection === 'rsvp' && (
+                <>
                 {/* ── BIG NUMBERS ────────────────────────────────────────── */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
                     <div className="bg-white rounded-[2rem] md:rounded-[2.5rem] p-6 md:p-10 border border-border-soft shadow-sm group hover:border-brand/20 transition-all">
@@ -179,6 +329,8 @@ function AdminReportsContent() {
                     </div>
 
                 </div>
+                </>
+                )}
 
                 <div className="py-10 text-center">
                     <p className="text-[9px] font-black text-text-muted/40 uppercase tracking-[0.3em]">Vanessa Bidinotti • Inteligência em RSVP</p>
