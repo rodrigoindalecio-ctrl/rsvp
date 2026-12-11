@@ -780,35 +780,45 @@ function AdminEventoPageContent() {
                 </div>
                 <div className="space-y-2">
                   {eventChargebacks.map((cb: any) => (
-                    <div key={cb.id} className="bg-danger-light/40 border border-danger/20 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                      <div className="min-w-0">
-                        <p className="font-bold text-text-primary truncate">
-                          {cb.context?.transaction?.guest_name || 'Transação contestada'} • {formatCurrency(cb.amount_gross)}
-                        </p>
-                        <p className="text-[10px] text-text-muted">
-                          Retenção líquida: <strong>{formatCurrency(cb.amount_net_retained)}</strong>
-                          {cb.notified_couple_at ? ` • Notificado em ${formatDate(cb.notified_couple_at)}` : ''}
-                        </p>
+                    <div key={cb.id} className="bg-danger-light/40 border border-danger/20 rounded-xl p-3 space-y-2 text-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-text-primary truncate">
+                            {cb.context?.transaction?.guest_name || 'Transação contestada'} • {formatCurrency(cb.amount_gross)}
+                          </p>
+                          <p className="text-[10px] text-text-muted">
+                            Retenção líquida: <strong>{formatCurrency(cb.amount_net_retained)}</strong>
+                            {cb.notified_couple_at ? ` • Notificado em ${formatDate(cb.notified_couple_at)}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <select
+                            value={cb.status}
+                            onChange={(e) => handleUpdateChargebackStatus(cb.id, e.target.value)}
+                            className="px-2 py-1 rounded-lg bg-white border border-border-soft text-[10px] font-black uppercase text-text-primary outline-none"
+                          >
+                            <option value="OPEN">OPEN</option>
+                            <option value="DISPUTING">DISPUTING</option>
+                            <option value="RECOVERED">RECOVERED</option>
+                            <option value="DEDUCTED">DEDUCTED</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleResendChargebackEmail(cb.id)}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-border-soft text-[9px] font-black uppercase text-brand hover:bg-brand hover:text-white transition-all"
+                          >
+                            Reenviar E-mail
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <select
-                          value={cb.status}
-                          onChange={(e) => handleUpdateChargebackStatus(cb.id, e.target.value)}
-                          className="px-2 py-1 rounded-lg bg-white border border-border-soft text-[10px] font-black uppercase text-text-primary outline-none"
-                        >
-                          <option value="OPEN">OPEN</option>
-                          <option value="DISPUTING">DISPUTING</option>
-                          <option value="RECOVERED">RECOVERED</option>
-                          <option value="DEDUCTED">DEDUCTED</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleResendChargebackEmail(cb.id)}
-                          className="px-2.5 py-1 rounded-lg bg-white border border-border-soft text-[9px] font-black uppercase text-brand hover:bg-brand hover:text-white transition-all"
-                        >
-                          Reenviar E-mail
-                        </button>
-                      </div>
+                      {cb.couple_reply && (
+                        <div className="p-2.5 rounded-lg bg-white border border-border-soft text-[11px] text-text-primary">
+                          <p className="text-[9px] font-black uppercase tracking-wider text-brand mb-0.5">
+                            Retorno do Casal {cb.couple_reply_at ? `(${formatDate(cb.couple_reply_at)})` : ''}:
+                          </p>
+                          <p className="whitespace-pre-wrap">{cb.couple_reply}</p>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

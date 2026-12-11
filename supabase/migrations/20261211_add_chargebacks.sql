@@ -13,10 +13,16 @@ CREATE TABLE IF NOT EXISTS chargebacks (
     amount_net_retained NUMERIC NOT NULL DEFAULT 0,
     evidence_urls TEXT[] NOT NULL DEFAULT '{}',
     notes TEXT,
+    couple_reply TEXT,
+    couple_reply_at TIMESTAMPTZ,
     notified_couple_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Garantir colunas caso a tabela já tenha sido criada anteriormente
+ALTER TABLE chargebacks ADD COLUMN IF NOT EXISTS couple_reply TEXT;
+ALTER TABLE chargebacks ADD COLUMN IF NOT EXISTS couple_reply_at TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_chargebacks_event_id ON chargebacks(event_id);
 CREATE INDEX IF NOT EXISTS idx_chargebacks_transaction_id ON chargebacks(transaction_id);

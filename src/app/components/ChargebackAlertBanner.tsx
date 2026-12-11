@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { ShieldAlert, ExternalLink, FileText, Users, Wallet, X, Image as ImageIcon, MessageSquare, Phone, Mail } from 'lucide-react';
+import { ShieldAlert, ExternalLink, FileText, Users, Wallet, X, Image as ImageIcon, MessageSquare, Phone, Mail, Send, CheckCircle2, Loader2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 
 interface ChargebackItem {
@@ -11,6 +11,8 @@ interface ChargebackItem {
     amount_net_retained: number;
     evidence_urls?: string[];
     notes?: string | null;
+    couple_reply?: string | null;
+    couple_reply_at?: string | null;
     created_at?: string;
     context?: {
         transaction?: {
@@ -58,6 +60,53 @@ interface Props {
 export default function ChargebackAlertBanner({ eventId, chargebacks: externalChargebacks }: Props) {
     const [internalChargebacks, setInternalChargebacks] = useState<ChargebackItem[]>([]);
     const [selectedDossier, setSelectedDossier] = useState<ChargebackItem | null>(null);
+    const [replyText, setReplyText] = useState('');
+    const [sendingReply, setSendingReply] = useState(false);
+    const [replyFeedback, setReplyFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+    const [localReplies, setLocalReplies] = useState<Record<string, { text: string; at: string }>>({});
+
+    const handleOpenDossier = (cb: ChargebackItem) => {
+        setSelectedDossier(cb);
+        setReplyText(localReplies[cb.id]?.text ?? cb.couple_reply ?? '');
+        setReplyFeedback(null);
+    };
+
+    const handleSendReply = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedDossier || !replyText.trim()) return;
+        setSendingReply(true);
+        setReplyFeedback(null);
+
+        try {
+            const res = await fetch(`/api/events/${eventId}/chargebacks/reply`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    chargebackId: selectedDossier.id,
+                    message: replyText.trim()
+                })
+            });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error || 'Erro ao enviar mensagem.');
+
+            const savedAt = data.chargeback?.couple_reply_at || new Date().toISOString();
+            setLocalReplies((prev) => ({
+                ...prev,
+                [selectedDossier.id]: { text: replyText.trim(), at: savedAt }
+            }));
+            setReplyFeedback({
+                type: 'success',
+                text: 'Mensagem enviada para a administração! Nossa equipe já recebeu por e-mail.'
+            });
+        } catch (err: any) {
+            setReplyFeedback({
+                type: 'error',
+                text: err.message || 'Não foi possível enviar sua mensagem.'
+            });
+        } finally {
+            setSendingReply(false);
+        }
+    };
 
     useEffect(() => {
         if (externalChargebacks !== undefined || !eventId) return;
@@ -215,13 +264,18 @@ export default function ChargebackAlertBanner({ eventId, chargebacks: externalCh
                                 <div className="flex flex-col gap-2 shrink-0 lg:w-56">
                                     <button
                                         type="button"
-                                        onClick={() => setSelectedDossier(cb)}
+                                        onClick={() => handleOpenDossier(cb)}
                                         className="w-full py-3.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black uppercase tracking-widest shadow-md transition-all flex items-center justify-center gap-2"
                                     >
-                                        <FileText size={15} /> Ver Dossiê Completo
+                                        <FileText size={15} /> Ver Dossiê / Responder
                                     </button>
+                                    {(localReplies[cb.id]?.text || cb.couple_reply) && (
+                                        <p className="text-[10px] text-emerald-700 font-bold text-center">
+                                            ✓ Retorno enviado à administração
+                                        </p>
+                                    )}
                                     <p className="text-[10px] text-rose-800/80 text-center leading-snug">
-                                        Consulte os dados do RSVP e telefone para conversar amigavelmente com o convidado.
+                                        Consulte os dados do RSVP, converse com o convidado e envie seu retorno para nossa equipe.
                                     </p>
                                 </div>
                             </div>
@@ -329,15 +383,57 @@ export default function ChargebackAlertBanner({ eventId, chargebacks: externalCh
                             </div>
                         )}
 
-                        <div className="flex justify-end pt-2 border-t border-border-soft">
-                            <button
-                                type="button"
-                                onClick={() => setSelectedDossier(null)}
-                                className="px-6 py-3 rounded-xl bg-brand text-white text-[10px] font-black uppercase tracking-widest hover:bg-brand-dark"
-                            >
-                                Fechar Dossiê
-                            </button>
-                        </div>
+                        {/* Campo para o Casal enviar retorno/mensagem ao Admin */}
+                        <form onSubmit={handleSendReply} className="space-y-3 pt-3 border-t border-border-soft">
+                            <div>
+                                <label className="text-[10px] font-black uppercase tracking-widest text-text-muted block mb-1">
+                                    Enviar Mensagem / Retorno para a Administração
+                                </label>
+                                <p className="text-[11px] text-text-muted mb-2">
+                                    Já conversou com o convidado ou tem alguma informação sobre esta contestação? Envie aqui diretamente para nossa equipe.
+                                </p>
+                                {(localReplies[selectedDossier.id] || selectedDossier.couple_reply) && (
+                                    <div className="mb-2 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                                        <p className="text-[10px] font-black uppercase tracking-wider text-emerald-700 mb-0.5">
+                                            Último retorno enviado ({formatDate(localReplies[selectedDossier.id]?.at || selectedDossier.couple_reply_at)}):
+                                        </p>
+                                        <p className="whitespace-pre-wrap">{localReplies[selectedDossier.id]?.text || selectedDossier.couple_reply}</p>
+                                    </div>
+                                )}
+                                <textarea
+                                    value={replyText}
+                                    onChange={(e) => setReplyText(e.target.value)}
+                                    placeholder="Ex.: Conversamos com a tia Luzia, ela reconheceu a compra e já ligou no banco para cancelar a contestação..."
+                                    className="w-full h-24 px-4 py-3 bg-bg-light border border-border-soft rounded-xl text-xs text-text-primary outline-none focus:border-brand resize-none"
+                                    maxLength={2000}
+                                />
+                            </div>
+
+                            {replyFeedback && (
+                                <div className={`p-3 rounded-xl text-xs font-bold flex items-center gap-2 ${replyFeedback.type === 'success' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-rose-50 text-rose-700 border border-rose-200'}`}>
+                                    {replyFeedback.type === 'success' && <CheckCircle2 size={15} />}
+                                    <span>{replyFeedback.text}</span>
+                                </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-3 pt-1">
+                                <button
+                                    type="button"
+                                    onClick={() => setSelectedDossier(null)}
+                                    className="px-5 py-3 rounded-xl border border-border-soft text-[10px] font-black uppercase tracking-widest text-text-muted hover:bg-bg-light"
+                                >
+                                    Fechar
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={sendingReply || !replyText.trim()}
+                                    className="px-6 py-3 rounded-xl bg-brand text-white text-[10px] font-black uppercase tracking-widest hover:bg-brand-dark disabled:opacity-50 flex items-center gap-2"
+                                >
+                                    {sendingReply ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />}
+                                    {sendingReply ? 'Enviando...' : 'Enviar para Administração'}
+                                </button>
+                            </div>
+                        </form>
                     </div>
                 </div>
             )}

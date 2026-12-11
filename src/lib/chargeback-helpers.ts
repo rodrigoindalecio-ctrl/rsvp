@@ -270,7 +270,7 @@ export function computeFinancialStats(params: {
         .filter((cb) => ACTIVE_RETENTION_STATUSES.includes(String(cb.status || '').toUpperCase() as ChargebackStatus))
         .reduce((acc, cb) => acc + Number(cb.amount_net_retained || 0), 0);
 
-    const availableNet = Math.max(0, Math.round((releasedBaseNet - totalWithdrawn - retainedNet) * 100) / 100);
+    const availableNet = Math.round((releasedBaseNet - totalWithdrawn - retainedNet) * 100) / 100;
 
     return {
         totalNet: Math.round(totalNet * 100) / 100,
