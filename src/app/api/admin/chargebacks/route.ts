@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
         const isWithdrawalCompleted = context.withdrawal?.status === 'COMPLETED';
         const amountGross = Number(tx.amount_bruto || 0);
         const amountNetRetained = isWithdrawalCompleted ? Number(tx.amount_net || 0) : 0;
+        const initialStatus: ChargebackStatus = amountNetRetained > 0 ? 'DEDUCTED' : 'OPEN';
 
         const cleanEvidenceUrls = Array.isArray(evidenceUrls)
             ? evidenceUrls.filter((u: unknown): u is string => typeof u === 'string' && u.trim().length > 0)
@@ -93,7 +94,7 @@ export async function POST(req: NextRequest) {
             .insert({
                 event_id: tx.event_id,
                 transaction_id: transactionId,
-                status: 'OPEN',
+                status: initialStatus,
                 amount_gross: amountGross,
                 amount_net_retained: amountNetRetained,
                 evidence_urls: cleanEvidenceUrls,

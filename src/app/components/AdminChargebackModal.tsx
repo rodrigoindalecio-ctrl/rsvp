@@ -334,7 +334,7 @@ export default function AdminChargebackModal({ isOpen, transactionId, eventId, o
                             <textarea
                                 value={notes}
                                 onChange={(e) => setNotes(e.target.value)}
-                                placeholder="Ex.: Contestação aberta na InfinitePay em 11/12/2026 — Portadora Maria Bordignom (AUT 081798). Prazo de defesa até..."
+                                placeholder="Ex.: Contestação confirmada na InfinitePay em 11/12/2026 — Portadora Maria Bordignom (AUT 081798)."
                                 className="w-full h-24 px-4 py-3 bg-bg-light border border-border-soft rounded-xl text-xs text-text-primary outline-none focus:border-brand resize-none"
                             />
                         </div>

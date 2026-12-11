@@ -4,7 +4,7 @@ import { sendEmail } from '@/lib/email';
 export type ChargebackStatus = 'OPEN' | 'DISPUTING' | 'RECOVERED' | 'DEDUCTED';
 
 export const ACTIVE_RETENTION_STATUSES: ChargebackStatus[] = ['OPEN', 'DISPUTING', 'DEDUCTED'];
-export const COUPLE_ALERT_STATUSES: ChargebackStatus[] = ['OPEN', 'DISPUTING'];
+export const COUPLE_ALERT_STATUSES: ChargebackStatus[] = ['OPEN', 'DISPUTING', 'DEDUCTED'];
 
 export interface MatchedGuestEvidence {
     id: string;
@@ -372,14 +372,14 @@ export async function sendChargebackNotificationEmail(chargebackId: string) {
             </div>
 
             <p style="font-size: 14px; line-height: 1.6; color: #374151;">
-                Olá, <strong>${event.coupleNames}</strong>. Recebemos uma notificação oficial da operadora de pagamentos (InfinitePay) informando que uma compra de presente realizada em sua lista foi contestada pelo titular do cartão.
+                Olá, <strong>${event.coupleNames}</strong>. Recebemos uma notificação oficial da operadora de pagamentos (InfinitePay) confirmando a contestação/estorno (chargeback) de uma compra de presente realizada em sua lista.
             </p>
 
             ${retainedAmount > 0 ? `
                 <div style="background: #FEF2F2; border-left: 4px solid #DC2626; padding: 14px 16px; border-radius: 8px; margin: 16px 0;">
                     <p style="margin: 0; font-size: 13px; color: #7F1D1D; line-height: 1.6;">
-                        <strong>Aviso sobre Retenção e Compensação Automática:</strong><br/>
-                        Como o valor líquido de <strong>R$ ${formatBRL(retainedAmount)}</strong> já foi transferido anteriormente para sua conta via PIX, este montante ficará <strong>retido e será compensado automaticamente no seu próximo saque</strong> até a resolução da disputa ou cancelamento da contestação pelo convidado junto ao banco.
+                        <strong>Aviso sobre Compensação Automática de Saldo:</strong><br/>
+                        Como o valor líquido de <strong>R$ ${formatBRL(retainedAmount)}</strong> já foi transferido anteriormente para sua conta via PIX, este montante foi <strong>automaticamente deduzido do saldo disponível</strong> e será compensado nos seus próximos saques.
                     </p>
                 </div>
             ` : ''}

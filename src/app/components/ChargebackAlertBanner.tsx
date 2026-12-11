@@ -141,7 +141,7 @@ export default function ChargebackAlertBanner({ eventId, chargebacks: externalCh
     const list = externalChargebacks !== undefined ? externalChargebacks : internalChargebacks;
     const activeChargebacks = (list || []).filter((cb) => {
         const st = String(cb.status || '').toUpperCase();
-        return st === 'OPEN' || st === 'DISPUTING';
+        return st === 'OPEN' || st === 'DISPUTING' || st === 'DEDUCTED';
     });
 
     if (activeChargebacks.length === 0) return null;
@@ -226,11 +226,11 @@ export default function ChargebackAlertBanner({ eventId, chargebacks: externalCh
                                     {retained > 0 ? (
                                         <div className="p-3.5 rounded-xl bg-rose-100/90 dark:bg-rose-900/40 border border-rose-300 text-xs text-rose-950 dark:text-rose-100 leading-relaxed">
                                             <strong>Compensação Automática de Saldo:</strong> Como este valor já foi transferido para sua conta via PIX, o montante líquido de{' '}
-                                            <strong className="underline">{formatMoney(retained)}</strong> ficará retido e será compensado automaticamente no seu próximo saque caso o convidado não retire a contestação junto ao banco.
+                                            <strong className="underline">{formatMoney(retained)}</strong> foi deduzido do saldo disponível e será compensado automaticamente no seu próximo saque.
                                         </div>
                                     ) : (
                                         <div className="p-3.5 rounded-xl bg-rose-100/90 dark:bg-rose-900/40 border border-rose-300 text-xs text-rose-950 dark:text-rose-100 leading-relaxed">
-                                            <strong>Aviso de Disputa:</strong> O valor desta compra foi bloqueado pela operadora enquanto a contestação estiver em análise.
+                                            <strong>Aviso de Estorno:</strong> O valor desta compra foi estornado pela operadora de pagamentos e removido do saldo do evento.
                                         </div>
                                     )}
 
