@@ -31,7 +31,7 @@ export async function verifyInfinitePayPayment(params: {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
-                handle: process.env.INFINITEPAY_HANDLE || 'rodrigo-indalecio',
+                handle: process.env.INFINITEPAY_HANDLE || 'vanessa-bidinotti-vicent',
                 order_nsu: orderNsu,
                 transaction_nsu: transactionNsu,
                 slug

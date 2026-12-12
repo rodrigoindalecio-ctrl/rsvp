@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     const { slug, guestName, message, items, total, eventId } = body;
 
     const transactionId = crypto.randomUUID();
-    const handle = process.env.INFINITEPAY_HANDLE || "rodrigo-indalecio";
+    const handle = process.env.INFINITEPAY_HANDLE || "vanessa-bidinotti-vicent";
     
     // Resolução Dinâmica de URL (Funciona em Localhost, Cloudflare e Vercel sem precisar configurar envs)
     const origin = req.headers.get('origin');
