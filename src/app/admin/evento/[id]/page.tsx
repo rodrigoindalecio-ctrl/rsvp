@@ -29,7 +29,7 @@ function FilterPill({ label, count, active, onClick, color = 'brand' }: { label:
 
 function AdminEventoPageContent() {
   const { user } = useAuth()
-  const { events, updateEvent } = useAdmin()
+  const { events, updateEvent, removeEvent } = useAdmin()
   const { guests, loading: guestsLoading, removeGuest, addGuestsBatch, metrics, updateGuestStatus } = useEvent()
   const router = useRouter()
   const params = useParams()
@@ -44,6 +44,7 @@ function AdminEventoPageContent() {
   const [showCategoryMenu, setShowCategoryMenu] = useState(false)
   const [deleteConfirmDialog, setDeleteConfirmDialog] = useState<{ isOpen: boolean; guestId?: string }>({ isOpen: false })
   const [deleteAllConfirmDialog, setDeleteAllConfirmDialog] = useState({ isOpen: false, step: 1 })
+  const [deleteEventOpen, setDeleteEventOpen] = useState(false)
   const [showQrModal, setShowQrModal] = useState(false)
 
   // Dados financeiros e da lista de presentes
@@ -1067,7 +1068,41 @@ function AdminEventoPageContent() {
         </div>
       )}
 
+      {/* Zona de Perigo: Exclusão segura do evento */}
+      <div className="mt-10 bg-danger-light/30 border border-danger/20 rounded-3xl p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+        <div>
+          <p className="text-[10px] font-black uppercase tracking-widest text-danger">Zona de Perigo</p>
+          <p className="text-xs text-text-secondary mt-1">
+            Excluir permanentemente este evento e todos os convidados, presentes e registros vinculados.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setDeleteEventOpen(true)}
+          className="px-5 py-2.5 rounded-xl bg-white border border-danger/30 text-danger hover:bg-danger hover:text-white text-[10px] font-black uppercase tracking-widest transition-all shrink-0"
+        >
+          Excluir Evento
+        </button>
+      </div>
+
       {/* Legacy Dialogs */}
+      <ConfirmDialog
+        isOpen={deleteEventOpen}
+        title="Excluir Evento Permanentemente"
+        message={`Tem certeza que deseja excluir o evento "${event.eventSettings.coupleNames}"? Esta ação removerá TODOS os convidados e dados vinculados.`}
+        onConfirm={async () => {
+          try {
+            await removeEvent(eventId)
+            toast.success('Evento removido com sucesso.')
+            router.push('/admin/dashboard')
+          } catch {
+            toast.error('Não foi possível excluir o evento.')
+          } finally {
+            setDeleteEventOpen(false)
+          }
+        }}
+        onCancel={() => setDeleteEventOpen(false)}
+      />
       <ConfirmDialog
         isOpen={deleteConfirmDialog.isOpen}
         title="Excluir Convidado"
